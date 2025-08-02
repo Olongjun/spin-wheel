@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>កងវិលសំណាង - Garden Style</title>
+<style>
+  body {
+    background: url('background.png') no-repeat center center fixed;
+    background-size: cover;
+    color: #eee;
+    font-family: Arial, sans-serif;
+    text-align: center;
+    padding: 20px;
+    user-select: none;
+  }
+  h1 {
+    color: #ffeb3b;
+    margin-bottom: 5px;
+    text-shadow: 2px 2px #000;
+    font-size: 60px;
+  }
+  /* Arrow like a garden pointer */
+  #arrow {
+    position: absolute;
+    top: -5px;
+    left: 50%;
+    width: 0;
+    height: 0;
+    border-left: 20px solid transparent;
+    border-right: 20px solid transparent;
+    border-bottom: 35px solid #ff0000;
+    transform: translateX(-50%) rotate(180deg);
+    filter: drop-shadow(2px 2px 2px #000);
+    z-index: 10;
+  }
+  #wheelCanvas {
+    position: relative;
+    margin: 0 auto;
+    background: radial-gradient(circle, #6ab04c, #27ae60);
+    border-radius: 50%;
+    display: block;
+    box-shadow: 0 0 25px rgba(0,0,0,0.5), inset 0 0 15px rgba(255,255,255,0.4);
+  }
+  #namesInput {
+    width: 300px;
+    height: 60px;
+    font-size: 16px;
+    margin-top: 10px;
+    border-radius: 6px;
+    border: none;
+    padding: 5px;
+  }
+  #secretWinnerInput {
+    display: none;
+    margin-top: 10px;
+    padding: 5px;
+    font-size: 16px;
+    width: 300px;
+    border-radius: 6px;
+    border: none;
+  }
+  button {
+    margin: 10px 8px;
+    padding: 10px 20px;
+    font-size: 16px;
+    cursor: pointer;
+    border-radius: 6px;
+    border: none;
+    background: linear-gradient(#ffeb3b, #f1c40f);
+    color: black;
+    font-weight: bold;
+    transition: transform 0.2s ease;
+    box-shadow: 0 4px #b7950b;
+  }
+  button:hover {
+    transform: scale(1.05);
+  }
+  /* Popup styled like wooden sign */
+  #winnerPopup {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: #8e5c3c;
+    border: 4px solid #5d3a1a;
+    color: #fff176;
+    font-weight: bold;
+    padding: 20px;
+    width: 340px;
+    border-radius: 12px;
+    z-index: 1000;
+    display: none;
+    text-align: center;
+    user-select: none;
+    box-shadow: 4px 4px 15px rgba(0,0,0,0.7);
+    font-family: 'Comic Sans MS', cursive;
+  }
+  #closeBtn {
+    margin-top: 12px;
+    cursor: pointer;
+    background: #ffeb3b;
+    border: none;
+    color: black;
+    padding: 8px 16px;
+    border-radius: 5px;
+    font-weight: bold;
+  }
+  #wheelContainer {
+    position: relative;
+    width: 650px;
+    height: 650px;
+    margin: 0 auto;
+  }
+</style>
+</head>
+<body>
+
+<h1>🌱 កងវិលសំណាង</h1>
+
+<div id="wheelContainer">
+  <div id="arrow"></div>
+  <canvas id="wheelCanvas" width="650" height="650"></canvas>
+  
+  <div id="winnerPopup">
+    <div id="winnerText"></div>
+    <button id="closeBtn">Close</button>
+  </div>
+</div>
+
+<br />
+<textarea id="namesInput" placeholder="Enter names separated by commas"></textarea><br />
+
+<input type="text" id="secretWinnerInput" placeholder="Secret winner (Ctrl+Shift+A to toggle)" />
+
+<br />
+<button id="spinBtn">Spin</button>
+<button id="resetBtn">Reset</button>
+
+<!-- Audio elements -->
+<audio id="applauseSound" src="applause.mp3" preload="auto"></audio>
+<audio id="winnerSound" src="winner.mp3" preload="auto"></audio>
+<!-- Removed single tickSound element -->
+
+<script>
+(() => {
+  const canvas = document.getElementById('wheelCanvas');
+  const ctx = canvas.getContext('2d');
+  const namesInput = document.getElementById('namesInput');
+  const secretInput = document.getElementById('secretWinnerInput');
+  const spinBtn = document.getElementById('spinBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const popup = document.getElementById('winnerPopup');
+  const winnerText = document.getElementById('winnerText');
+  const closeBtn = document.getElementById('closeBtn');
+
+  const applauseSound = document.getElementById('applauseSound');
+  const winnerSound = document.getElementById('winnerSound');
+
+  // Tick sound pool setup:
+  const tickSounds = [];
+  const tickPoolSize = 5;  // Number of tick sounds to cycle through
+  let tickIndex = 0;
+  for(let i = 0; i < tickPoolSize; i++) {
+    const audio = new Audio('tick.mp3');
+    audio.preload = 'auto';
+    tickSounds.push(audio);
+  }
+  function playTickSound() {
+    const tickAudio = tickSounds[tickIndex];
+    tickAudio.currentTime = 0;
+    tickAudio.play();
+    tickIndex = (tickIndex + 1) % tickPoolSize;
+  }
+
+  let lastSegment = -1;
+
+  let names = [];
+  let spinning = false;
+  let startAngle = 0;
+  let spinStartTime = null;
+  let spinDuration = 0;
+  let totalSpinAngle = 0;
+  let winnerIndex = -1;
+  let secretWinner = null;
+
+  // Garden-style bright colors
+  const colors = ['#ff6b6b','#ffbe76','#f6e58d','#badc58','#6ab04c','#22a6b3','#be2edd','#e056fd'];
+
+  function drawWheel(){
+    const outsideRadius = 300;
+    const textRadius = 240;
+    const insideRadius = 105;
+    const numSegments = names.length;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if(numSegments === 0){
+      ctx.fillStyle = '#fff';
+      ctx.font = '30px Arial';
+      ctx.fillText('Add names to start', 180, canvas.height/2);
+      return;
+    }
+    const arc = (2 * Math.PI) / numSegments;
+
+    for(let i=0; i<numSegments; i++){
+      const angle = startAngle + i * arc;
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.beginPath();
+      ctx.moveTo(canvas.width/2, canvas.height/2);
+      ctx.arc(canvas.width/2, canvas.height/2, outsideRadius, angle, angle+arc, false);
+      ctx.lineTo(canvas.width/2, canvas.height/2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 45px Comic Sans MS';
+      ctx.translate(
+        canvas.width/2 + Math.cos(angle + arc/2)*textRadius,
+        canvas.height/2 + Math.sin(angle + arc/2)*textRadius
+      );
+      ctx.rotate(angle + arc/2 + Math.PI/2);
+      const text = names[i];
+      const textWidth = ctx.measureText(text).width;
+      ctx.fillText(text, -textWidth/2, 0);
+      ctx.restore();
+    }
+
+    // Inner circle like wood button
+    ctx.fillStyle = '#8e5c3c';
+    ctx.beginPath();
+    ctx.arc(canvas.width/2, canvas.height/2, insideRadius, 0, 2*Math.PI);
+    ctx.fill();
+  }
+
+  function easeOut(t, b, c, d){
+    t /= d;
+    t--;
+    return c*(t*t*t + 1) + b;
+  }
+
+  function animateSpin(timestamp){
+    if(!spinStartTime) spinStartTime = timestamp;
+    const elapsed = timestamp - spinStartTime;
+
+    if(elapsed >= spinDuration){
+      spinning = false;
+      startAngle = totalSpinAngle % (2 * Math.PI);
+      drawWheel();
+
+      applauseSound.currentTime = 0;
+      applauseSound.play();
+      winnerSound.currentTime = 0;
+      winnerSound.play();
+
+      winnerText.textContent = `🏆 Winner: ${names[winnerIndex]} 🎉`;
+      popup.style.display = 'block';
+      lastSegment = -1;
+      return;
+    }
+
+    const angle = easeOut(elapsed, 0, totalSpinAngle, spinDuration);
+    startAngle = angle % (2 * Math.PI);
+
+    const segmentAngle = (2 * Math.PI) / names.length;
+    const currentSegment = Math.floor(((2 * Math.PI) - (startAngle % (2 * Math.PI))) / segmentAngle) % names.length;
+    if(currentSegment !== lastSegment){
+      lastSegment = currentSegment;
+      playTickSound();
+    }
+
+    drawWheel();
+    requestAnimationFrame(animateSpin);
+  }
+
+  function spin(){
+    if(spinning) return;
+    if(names.length === 0){
+      alert('Please add some names!');
+      return;
+    }
+
+    spinning = true;
+    spinStartTime = null;
+    popup.style.display = 'none';
+
+    if(secretWinner){
+      winnerIndex = names.findIndex(n => n.toLowerCase() === secretWinner.toLowerCase());
+      if(winnerIndex === -1){
+        alert('Secret winner not found!');
+        spinning = false;
+        return;
+      }
+    } else {
+      winnerIndex = Math.floor(Math.random() * names.length);
+    }
+
+    const segmentAngle = (2 * Math.PI) / names.length;
+    const startSegmentAngle = winnerIndex * segmentAngle;
+    const randomAngleInSegment = startSegmentAngle + Math.random() * segmentAngle;
+    const baseAngle = (3 * Math.PI / 2) - randomAngleInSegment;
+
+    const fullSpins = Math.floor(Math.random() * 3) + 7;  // Increase spins for longer duration
+    totalSpinAngle = fullSpins * 2 * Math.PI + baseAngle;
+
+    spinDuration = 10000 + Math.random() * 500;  // ~10 seconds spin time
+    lastSegment = -1;
+
+    requestAnimationFrame(animateSpin);
+  }
+
+  function reset(){
+    spinning = false;
+    startAngle = 0;
+    spinStartTime = null;
+    spinDuration = 0;
+    totalSpinAngle = 0;
+    winnerIndex = -1;
+    secretWinner = null;
+    popup.style.display = 'none';
+    names = [];
+    namesInput.value = '';
+    secretInput.value = '';
+    lastSegment = -1;
+    drawWheel();
+  }
+
+  namesInput.addEventListener('input', () => {
+    names = namesInput.value.split(',').map(n => n.trim()).filter(n => n.length > 0);
+    drawWheel();
+  });
+
+  spinBtn.addEventListener('click', spin);
+  resetBtn.addEventListener('click', reset);
+
+  closeBtn.addEventListener('click', () => {
+    popup.style.display = 'none';
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if(e.ctrlKey && e.shiftKey && e.code === 'KeyA'){
+      e.preventDefault();
+      if(secretInput.style.display === 'none'){
+        secretInput.style.display = 'inline-block';
+        secretInput.focus();
+      } else {
+        secretInput.style.display = 'none';
+        secretWinner = secretInput.value.trim() || null;
+      }
+    }
+  });
+
+  secretInput.addEventListener('keydown', (e) => {
+    if(e.key === 'Enter'){
+      secretWinner = secretInput.value.trim() || null;
+      secretInput.style.display = 'none';
+      if(secretWinner && !names.find(n => n.toLowerCase() === secretWinner.toLowerCase())){
+        alert('Secret winner name not found!');
+        secretWinner = null;
+        secretInput.value = '';
+      }
+    }
+  });
+
+  drawWheel();
+})();
+</script>
+
+</body>
+</html>
